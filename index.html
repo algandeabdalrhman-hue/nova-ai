@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NOVA AI</title>
+<style>
+:root{color-scheme:dark;--bg:#090b11;--panel:#111621;--line:#252d3b;--muted:#94a0b4;--accent:#8b7cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#eef1f8;font:15px system-ui,Arial;min-height:100vh}
+.app{display:grid;grid-template-columns:270px 1fr;min-height:100vh}.side{padding:20px;background:#0d1119;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:15px}
+.logo{font-size:22px;font-weight:850}.logo span{color:var(--accent)}button,input,select,textarea{font:inherit;color:inherit}
+button{background:#1a2130;border:1px solid var(--line);border-radius:11px;padding:10px 13px;cursor:pointer}button:hover{border-color:var(--accent)}.primary{background:var(--accent);border-color:var(--accent);font-weight:700}
+.panel{padding:13px;border:1px solid var(--line);border-radius:13px;background:var(--panel)}label{display:block;color:var(--muted);font-size:12px;margin:12px 0 6px}
+input,select,textarea{width:100%;padding:11px;background:#0a0e15;border:1px solid var(--line);border-radius:10px;outline:none}
+.small{font-size:12px;color:var(--muted);line-height:1.5}.main{display:flex;flex-direction:column;min-height:100vh}
+header{padding:16px 22px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.chat{width:min(850px,100%);margin:auto;padding:26px 20px;flex:1;display:flex;flex-direction:column;gap:14px}
+.welcome{text-align:center;margin:auto;max-width:560px}.welcome h1{font-size:36px;margin:0 0 8px}.welcome p{color:var(--muted);line-height:1.6}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;padding:14px 16px;border:1px solid var(--line);border-radius:15px}.user{align-self:flex-end;background:#1b2030;max-width:85%}.assistant{align-self:flex-start;background:var(--panel);max-width:95%;width:100%}
+.composer{width:min(850px,100%);margin:0 auto;padding:0 20px 20px}.compose{display:flex;gap:8px;align-items:end;padding:9px;background:var(--panel);border:1px solid var(--line);border-radius:15px}.compose textarea{resize:vertical;min-height:44px;max-height:150px;border:0;background:transparent}.compose button{height:44px}
+.modal{position:fixed;inset:0;background:#000b;display:grid;place-items:center;padding:16px}.hidden{display:none!important}.dialog{width:min(520px,100%);max-height:90vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:19px}.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}
+@media(max-width:700px){.app{grid-template-columns:1fr}.side{border-right:0;border-bottom:1px solid var(--line);padding:13px}.side .desktop{display:none}header{padding:12px 15px}.chat{padding:18px 13px}.composer{padding:0 13px 13px}}
+</style></head>
+<body><div class="app">
+<aside class="side"><div class="logo">✦ <span>NOVA</span> AI</div><button class="primary" id="newChat">＋ New chat</button>
+<div class="panel"><label>ACTIVE MODEL</label><select id="modelSelect"></select><p class="small" id="modelHint">Choose a model in settings.</p></div>
+<div class="desktop"><button id="settingsBtn" style="width:100%">⚙ Models & settings</button><button id="exportBtn" style="width:100%;margin-top:8px">Export conversation</button></div>
+<p class="small">Connect your own AI provider. API keys stay on the server.</p></aside>
+<main class="main"><header><strong>Conversation</strong><button id="mobileSettings">⚙ Settings</button></header>
+<section class="chat" id="messages"><div class="welcome" id="welcome"><h1>What can I help with?</h1><p>Add a provider model in settings, configure its server API key, then start chatting.</p></div></section>
+<div class="composer"><div class="compose"><textarea id="prompt" rows="1" placeholder="Message NOVA…"></textarea><button class="primary" id="send">Send ↑</button></div><p class="small">AI can make mistakes. Check important information.</p></div></main></div>
+<div class="modal hidden" id="modal"><div class="dialog">
+<div class="row"><h2 style="flex:1">Models & settings</h2><button id="close">✕</button></div>
+<p class="small">Choose a provider and enter its exact model ID. Add the API key to the server's .env file, not here.</p>
+<label>Provider</label><select id="provider"><option value="openai">OpenAI</option><option value="anthropic">Anthropic / Claude</option><option value="gemini">Google Gemini</option><option value="openrouter">OpenRouter</option></select>
+<label>Display name</label><input id="displayName" placeholder="e.g. Claude Sonnet">
+<label>Model ID</label><input id="modelId" placeholder="Exact provider model ID">
+<button class="primary" id="addModel" style="width:100%;margin-top:13px">Add model</button>
+<button id="testBackend" style="width:100%;margin-top:8px">Test backend connection</button><p class="small" id="status">Backend status: not checked</p>
+<hr style="border-color:var(--line);margin:18px 0"><label>Installed models</label><div id="installed"></div>
+<p class="small">Keys are configured on the server as OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY.</p>
+</div></div>
+<script>
+const $=id=>document.getElementById(id);
+const defaults=[{displayName:"GPT-4o mini",provider:"openai",modelId:"gpt-4o-mini"},{displayName:"Claude Sonnet",provider:"anthropic",modelId:"claude-sonnet-4-5"},{displayName:"Gemini Flash",provider:"gemini",modelId:"gemini-2.5-flash"},{displayName:"DeepSeek Chat",provider:"openrouter",modelId:"deepseek/deepseek-chat"}];
+function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
+let models=read("nova.models",defaults),active=Number(localStorage.getItem("nova.active")||0),history=[];
+function save(){localStorage.setItem("nova.models",JSON.stringify(models));localStorage.setItem("nova.active",String(active))}
+function render(){
+ const sel=$("modelSelect");sel.innerHTML="";
+ models.forEach((m,i)=>{const o=document.createElement("option");o.value=i;o.textContent=m.displayName;sel.append(o)});
+ if(models.length){active=Math.min(active,models.length-1);sel.value=active;$("modelHint").textContent=models[active].provider+" · "+models[active].modelId}
+ else{const o=document.createElement("option");o.textContent="No models added";sel.append(o);$("modelHint").textContent="Add a model to begin"}
+ $("installed").innerHTML="";
+ models.forEach((m,i)=>{const d=document.createElement("div");d.className="row";d.style.margin="8px 0";const s=document.createElement("span");s.textContent=m.displayName+" · "+m.provider+" · "+m.modelId;s.className="small";const b=document.createElement("button");b.textContent="Remove";b.onclick=()=>{models.splice(i,1);if(active>=models.length)active=Math.max(0,models.length-1);save();render()};d.append(s,b);$("installed").append(d)});
+ save();
+}
+function modal(open){$("modal").classList.toggle("hidden",!open)}
+$("settingsBtn").onclick=$("mobileSettings").onclick=()=>modal(true);$("close").onclick=()=>modal(false);
+$("modal").onclick=e=>{if(e.target===$("modal"))modal(false)};
+$("modelSelect").onchange=()=>{active=Number($("modelSelect").value);save();render()};
+$("addModel").onclick=()=>{const provider=$("provider").value,id=$("modelId").value.trim();if(!id)return alert("Enter a model ID.");models.push({provider,modelId:id,displayName:$("displayName").value.trim()||id});active=models.length-1;save();render();$("displayName").value="";$("modelId").value=""};
+$("testBackend").onclick=async()=>{const s=$("status");s.textContent="Checking…";try{const r=await fetch("/api/status");const d=await r.json();if(!r.ok)throw Error(d.error||"Unavailable");s.textContent="Backend connected. Configured providers: "+(Object.keys(d.providers).filter(k=>d.providers[k]).join(", ")||"none yet")}catch(e){s.textContent="Backend unavailable: "+e.message+" — run NOVA using npm start."}};
+function message(role,text){const w=$("welcome");if(w)w.remove();const d=document.createElement("div");d.className="msg "+role;d.textContent=text;$("messages").append(d);d.scrollIntoView({behavior:"smooth"})}
+async function send(){const prompt=$("prompt").value.trim();if(!prompt)return;if(!models.length)return alert("Add a model first.");const model=models[active];$("prompt").value="";message("user",prompt);history.push({role:"user",content:prompt});const pending=document.createElement("div");pending.className="msg assistant";pending.textContent="Thinking…";$("messages").append(pending);try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model,messages:history})});const d=await r.json();if(!r.ok)throw Error(d.error||"Request failed");pending.textContent=d.reply;history.push({role:"assistant",content:d.reply})}catch(e){pending.textContent="Error: "+e.message+"\nCheck the backend and provider API key."}}
+$("send").onclick=send;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();send()}};
+$("newChat").onclick=()=>{history=[];$("messages").innerHTML='<div class="welcome" id="welcome"><h1>What can I help with?</h1><p>Start a new conversation.</p></div>'};
+$("exportBtn").onclick=()=>{const a=document.createElement("a"),u=URL.createObjectURL(new Blob([JSON.stringify(history,null,2)],{type:"application/json"}));a.href=u;a.download="nova-chat.json";a.click();URL.revokeObjectURL(u)};
+render();
+</script></body></html>
